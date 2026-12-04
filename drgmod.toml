@@ -1,0 +1,23 @@
+id = "dance-wheel"
+name = "Dance Wheel"
+version = "0.1.0"
+author = "rodionmasalov"
+folder = "_DanceWheel"
+prefix = "DW_"
+pak = "dance-wheel"
+asset_registry = false
+content_in_repo = true
+spec = "Tools/dance_wheel_spec.py"
+spec_args = []
+keep = []
+markers = ["_DanceWheel", "DW_"]
+cvars = []
+
+[[pre]]
+kind = "pythonscript"
+script = "Tools/dance_wheel_import.py"
+done = "DanceWheelArt: done"
+outputs = "Art"
+
+[test]
+spec = "Tools/dance_wheel_test.py"
