@@ -12,7 +12,7 @@ from drgkit.bp.ui import (BLACK_TEXT, BODY, CARBON, DARK, LABEL, LIGHT_TEXT, ORA
 from drgkit.mod import current
 
 import dance_wheel_art as art
-from dance_catalog import BASE_PATHS
+from dance_catalog import BASE_PATHS, VICTORY_MOVES
 MOD = current()
 ROOT = MOD.game_path                    # /Game/_DanceWheel/
 P = MOD.prefix
@@ -51,6 +51,14 @@ def tex(name):
 SND_HOVER = "/Game/Audio/SFX/UI/Menu/Button_RollOver_Cue.Button_RollOver_Cue"
 SND_PAGE = "/Game/Audio/SFX/UI/Menu/Button_Click_Cue.Button_Click_Cue"
 
+POSE_PATHS = tuple("/Game/CharacterStructure/Gear_Unarmed/TP/EndScreenAnims/{0}.{0}".format(name)
+                   for _, name in VICTORY_MOVES)
+CATEGORIES = ("ALL", "DANCES", "VICTORY MOVES")
+POSE = FSD + "VictoryPose"
+SKELETAL_MESH = "/Script/Engine.SkeletalMeshComponent"
+ANIM = "/Script/Engine.AnimInstance"
+MONTAGE = "/Script/Engine.AnimMontage"
+
 N = 8
 PAGES = 4
 HOOK_EVERY = 0.5
@@ -69,8 +77,6 @@ LABEL_R = 208.0          # centre to a label
 NUM_R = art.A_IN + 22.0  # centre to a slot number, by the petal's inner edge
 PIP = 8.0                # a page diamond: a square this wide, turned 45 degrees
 PIP_STEP = 18.0          # between two diamonds
-MOUSE_K = 8.0            # pointer units per unit of mouse delta (MouseX axis sensitivity 0.07 in DefaultInput.ini)
-POINTER_MAX = art.OUTER_R + 20.0   # the pointer stays on the wheel
 CENTRE = 95.0            # the pointer this close to the centre picks nothing
 DT_MAX = 0.05            # s: the longest animation step (a hitch must not throw the petals)
 HUB_OPEN = 0.07          # seconds for the centre to appear
@@ -196,15 +202,14 @@ def wheel_tree():
     children = ([petal_tree(i) for i in range(N)]
                 + [num_tree(i) for i in range(N)]
                 + [label_tree(i) for i in range(N)]
-                + [centre_tree(), hint_box,
-                   centred(image("Arrow", WHITE, size=(art.POINTER_SIZE, art.POINTER_SIZE), var=True))])
+                + [centre_tree(), hint_box])
     return w("Overlay", "Root", children=children)
 
 
 def wheel_members():
     variables = [
-        t("Page", "int", default="0"), t("Hover", "int", default="-1"), t("Sens", "float", default="1.0"),
-        t("MouseX", "float"), t("MouseY", "float"), t("MenuHover", "bool"), t("Pointer", "struct", VEC2), t("T", "float"), t("Dt", "float"), t("Shown", "bool"),
+        t("Page", "int", default="0"), t("Hover", "int", default="-1"),
+        t("MenuHover", "bool"), t("Pointer", "struct", VEC2), t("T", "float"), t("Dt", "float"), t("Shown", "bool"),
         t("Closing", "bool"), t("CloseAge", "float"), t("Chosen", "int", default="-1"), t("Fade", "float"),
         t("Ready", "bool"), t("HoverSnd", "object", SOUND), t("PageSnd", "object", SOUND),
         t("PagePulse", "float"), t("HMax", "float"), t("RingOpen", "float"),
@@ -228,7 +233,7 @@ def g_wheel_prepare():
     segments = []
     for path, names in ((tex("PetalFill"), ["Fill%d" % i for i in range(N)]),
                         (tex("PetalEdge"), ["Edge%d" % i for i in range(N)]),
-                        (tex("PetalBar"), ["Bar%d" % i for i in range(N)]), (tex("Pointer"), ["Arrow"]),
+                        (tex("PetalBar"), ["Bar%d" % i for i in range(N)]),
                         (tex("RightMouse"), ["MenuMouse"])):
         first, cast, texture = soft(g, path, TEXTURE)
         segments.append((first, cast, [g.set_image(name, texture) for name in names]))
@@ -247,12 +252,12 @@ def g_wheel_prepare():
 
 def g_wheel_open():
     g = G()
-    steps = [g.put("MouseX", "0"), g.put("MouseY", "0"), g.put("T", "0"), g.put("Closing", "false"), g.put("Chosen", "-1"), g.put("Hover", "-1"),
+    steps = [g.put("T", "0"), g.put("Closing", "false"), g.put("Chosen", "-1"), g.put("Hover", "-1"),
              g.put("MenuHover", "false"), g.put("Pointer", g.vec("0", "0")), g.put("PagePulse", "0"), g.put("Fade", "1"), g.put("Shown", "true")]
     for i in range(N):
         steps.append(g.put("H%d" % i, "0"))
         steps.extend(g.fade("%s%d" % (name, i), "0") for name in ("Petal", "LabelBox", "NumBox"))
-    steps.extend(g.fade(name, "0") for name in ("Centre", "HintBox", "Arrow"))
+    steps.extend(g.fade(name, "0") for name in ("Centre", "HintBox"))
     steps.append(g.set_vis_self("HitTestInvisible"))
     g.flow("entry", *steps)
     return g.data()
@@ -293,11 +298,12 @@ def g_wheel_steer():
     """The pointer: the mouse moves it anywhere on the wheel (camera input is off while open). The petal in its
     direction is picked, unless it is over the centre octagon. A new pick clicks softly."""
     g = G()
-    k = g.fmul(num(MOUSE_K), g.v("Sens"))
-    # mouse up is positive Y; the screen's Y goes down
-    step = g.vec(g.fmul(g.v("MouseX"), k), g.fmul(g.v("MouseY"), g.fmul(k, "-1")))
-    raw = g.vadd(g.v("Pointer"), step)
-    keep_in = g.put("Pointer", g.vmul(raw, g.fdiv(num(POINTER_MAX), g.fmax(g.vlen(raw), num(POINTER_MAX)))))
+    geometry = g.rv(WIDGET + "GetCachedGeometry")
+    slate = UMG + "SlateBlueprintLibrary:"
+    cursor = g.f(UMG + "WidgetLayoutLibrary:GetMousePositionOnPlatform")
+    local = g.rv(slate + "AbsoluteToLocal", Geometry=geometry, AbsoluteCoordinate="@" + cursor + ".ReturnValue")
+    centre = g.vmul(g.rv(slate + "GetLocalSize", Geometry=geometry), "0.5")
+    read_cursor = g.put("Pointer", g.vsub(local, centre))
     ptr = g.v("Pointer")
     far = g.fgt(g.vlen(ptr), num(CENTRE))
     on_menu = g.and_(g.fge(num(MENU_W / 2), g.k("Abs", A=g.vx(ptr))),
@@ -317,7 +323,7 @@ def g_wheel_steer():
     tick = g.br(g.and_(g.valid(g.v("HoverSnd")), g.ine(g.v("Hover"), "-1")))
     snd = g.f(GS + ":PlaySound2D", Sound=g.v("HoverSnd"), VolumeMultiplier="0.45", PitchMultiplier="1.1",
               StartTime="0")
-    g.flow("entry", keep_in, g.put("MouseX", "0"), g.put("MouseY", "0"), menu_hover, menu_face, changed, keep, tick, snd)
+    g.flow("entry", cursor, read_cursor, menu_hover, menu_face, changed, keep, tick, snd)
     return g.data()
 
 
@@ -390,12 +396,9 @@ def g_wheel_events():
     centre = ease(g, g.clamp(g.fdiv(g.v("T"), num(HUB_OPEN)), "0", "1"))
     fade = g.pick(g.v("Closing"), g.fmax(g.v("Fade"), "0"), "1")
     deco = [g.fade("Centre", g.fmul(centre, fade))]
-    deco.extend(g.fade(name, g.fmul(g.v("RingOpen"), fade)) for name in ("HintBox", "Arrow"))
+    deco.append(g.fade("HintBox", g.fmul(g.v("RingOpen"), fade)))
     hub = g.fmul(g.fadd("0.8", g.fmul("0.2", centre)), g.fadd("1", g.fmul(g.v("PagePulse"), "0.1")))
     deco.append(g.f(WIDGET + "SetRenderScale", target=g.v("Centre"), Scale=g.vec(hub, hub)))
-    tip = art.POINTER_SIZE / 2.0 - art.POINTER_TIP[0]
-    deco.append(g.f(WIDGET + "SetRenderTranslation", target=g.v("Arrow"),
-                    Translation=g.vadd(g.v("Pointer"), g.vec(num(tip), num(tip)))))
     g.flow(frame[-1], *deco)
     done = g.br(g.and_(g.v("Closing"), g.fge(g.v("CloseAge"), num(CLOSE_T))))
     hide = [g.put("Closing", "false"), g.put("Shown", "false"), g.set_vis_self("Collapsed")]
@@ -460,10 +463,6 @@ def keys_members():
 
 def keys_graphs():
     g = G()
-    wheel = g.v("Wheel", cls(CORE), g.v("Core"))
-    for axis in ("MouseX", "MouseY"):
-        g.node(axis, "inputaxiskey", key=axis, consume=True)
-        g.flow(axis + ".then", g.put(axis, g.fadd(g.v(axis, cls(WHEEL), wheel), "@" + axis + ".AxisValue"), cls(WHEEL), wheel))
     for n, (key, fn, pins) in enumerate(KEY_ACTIONS):
         k = "key%d" % n
         g.node(k, "inputkey", key=key, consume=True)
@@ -486,11 +485,13 @@ def core_members():
     return [
         t("ModVersion", "string", default=MOD.full_version), t("InCave", "bool"),
         t("DancePawn", "object", PLAYERCHAR), t("PreviousItem", "object", FSD + "Item"),
-        t("ChangedCamera", "bool"), t("ActiveIndex","int", default="-1"), t("SawDance","bool"),
-        t("DanceStarted","float"),
+        t("PoseStart", "int", default="-1"), t("OwnedPoses", "object", POSE, array=True),
+        t("OwnedPaths", "string", array=True), t("PoseProp", "object", ACTOR),
+        t("PoseMontage", "object", MONTAGE), t("PlayingPose", "bool"),
+        t("ChangedCamera", "bool"), t("ActiveIndex","int", default="-1"),
         t("Wheel", "object", cls(WHEEL)), t("PickerWindow", "object", cls(PICKER)), t("Keys", "object", cls(KEYS)), t("Ctrl", "object", PC),
         t("WheelKey", "struct", KEY), t("IsOpen", "bool"), t("EditHeld", "bool"),
-        t("LookBlocked", "bool"), t("Page", "int"),
+        t("LookBlocked", "bool"), t("HadCursor", "bool"), t("Page", "int"),
         t("CatPaths", "string", array=True), t("CatLabels", "string", array=True),
         t("DefaultOrder", "string", array=True), t("Defaults", "string", array=True), t("TIdx", "int"),
         t("TLabels", "string", array=True), t("TSlotLabel", "string"),
@@ -498,11 +499,8 @@ def core_members():
 
 def core_functions():
     return [
-        {"name": "FinishDance"},
-        {"name": "DanceMovement", "inputs": [t("DeltaSeconds","float"),
-            t("OldLocation","struct","/Script/CoreUObject.Vector"), t("OldVelocity","struct","/Script/CoreUObject.Vector")]},
-        {"name": "DanceDamaged", "inputs": [t("Amount", "float")]},
-        {"name": "DanceEquipped", "inputs": [t("Item","object",FSD + "Item")]},
+        {"name": "FinishDance"}, {"name": "PlayVictoryPose"}, {"name": "RefreshOwned"},
+        {"name": "SpawnPoseProp", "inputs": [t("Definition", "object", POSE)]},
         {"name": "DanceStateChanged", "inputs": [t("NewState","enum",FSD + "ECharacterState")]}, {"name": "BuildCatalog"}, {"name": "BuildDefaults"}, {"name": "FixSlots"},
         {"name": "Hook"}, {"name": "Watch"}, {"name": "Press", "inputs": [t("PressedKey", "struct", KEY)]},
         {"name": "Release", "inputs": [t("ReleasedKey", "struct", KEY)]}, {"name": "TryOpen"}, {"name": "OpenWheel"},
@@ -560,7 +558,10 @@ def g_build_catalog():
                                     NewItem=select_string(g, g.valid(clip), path, "")),
            g.f(KARR + ":Array_Add", TargetArray=g.v("CatLabels"),
                NewItem=select_string(g, g.valid(clip), caption, "-")))
-    g.flow(each + ".Completed", g.f("BuildDefaults"))
+    g.flow(each + ".Completed", g.put("PoseStart", g.length(g.v("CatPaths"))),
+           g.f(KARR + ":Array_Append", TargetArray=g.v("CatPaths"), SourceArray=make_strings(g, POSE_PATHS)),
+           g.f(KARR + ":Array_Append", TargetArray=g.v("CatLabels"),
+               SourceArray=make_strings(g, [label for label, _ in VICTORY_MOVES])), g.f("BuildDefaults"))
     return g.data()
 
 
@@ -578,7 +579,7 @@ def g_build_defaults():
     new = g.not_(g.rv(KARR + ":Array_Contains", TargetArray=base, ItemToFind=asset))
     capacity = g.igt(str(PAGES * N), g.length(defaults))
     g.flow(each + ".Completed", extra + ".Exec")
-    g.flow(extra + ".LoopBody", g.br(g.and_(new, capacity)), g.br(g.not_(g.rv(KSTR + ":IsEmpty", InString=asset))),
+    g.flow(extra + ".LoopBody", g.br(default_candidate(g, idx, asset)), g.br(g.and_(new, capacity)), g.br(g.not_(g.rv(KSTR + ":IsEmpty", InString=asset))),
            g.f(KARR + ":Array_AddUnique", TargetArray=defaults, NewItem=asset))
     g.flow(extra + ".Completed", g.f(KARR + ":Array_Resize", TargetArray=defaults, Size=str(PAGES * N)))
     return g.data()
@@ -599,13 +600,13 @@ def g_fix_slots():
            g.f(KARR + ":Array_Resize", TargetArray=saved, Size=str(size)), loop + ".execute")
     g.flow(loop + ".LoopBody", g.br(g.or_(empty, missing)),
            g.f(KARR + ":Array_Set", TargetArray=saved, Index=i, Item=fallback))
-    extra, path, _ = g.each(paths)
+    extra, path, extra_index = g.each(paths)
     vacant = g.rv(KARR + ":Array_Find", TargetArray=saved, ItemToFind="")
     eligible = g.not_(g.or_(g.rv(KSTR + ":IsEmpty", InString=path),
                             g.rv(KARR + ":Array_Contains", TargetArray=g.v("DefaultOrder"), ItemToFind=path)))
     unassigned = g.not_(g.rv(KARR + ":Array_Contains", TargetArray=saved, ItemToFind=path))
     g.flow(loop + ".Completed", extra + ".Exec")
-    g.flow(extra + ".LoopBody", g.br(g.and_(eligible, unassigned)), g.br(g.igt(vacant, "-1")),
+    g.flow(extra + ".LoopBody", g.br(default_candidate(g, extra_index, path)), g.br(g.and_(eligible, unassigned)), g.br(g.igt(vacant, "-1")),
            g.f(KARR + ":Array_Set", TargetArray=saved, Index=vacant, Item=path))
     return g.data()
 
@@ -653,7 +654,7 @@ def g_press():
     g = G()
     on = g.br(g.and_(g.valid(g.v("Settings")), g.not_(g.v("IsOpen"))))
     timer = g.f(KSL + ":K2_SetTimer", Object=g.me(), FunctionName="TryOpen",
-                Time="0.15", bLooping="false")
+                Time="0.20", bLooping="false")
     g.flow("entry", on, g.br(g.not_(g.valid(g.rv(GFL + ":GetTopWindow")))), g.put("WheelKey", "@entry.PressedKey"), timer)
     return g.data()
 
@@ -700,7 +701,7 @@ def g_open_wheel():
                                            Time=num(WATCH_EVERY), bLooping="true")]
     keys = g.br(g.valid(g.v("Keys")))
     enable = g.f(ACTOR + ":EnableInput", target=g.v("Keys"), PlayerController=g.v("Ctrl"))
-    g.flow("entry", g.br(g.valid(ctrl)), g.br(available), has, *show, keys, enable)
+    g.flow("entry", g.br(g.valid(ctrl)), g.br(available), g.f("RefreshOwned"), has, *show, keys, enable)
     g.flow(has + ".else", *made, show[0])
     return g.data()
 
@@ -733,9 +734,22 @@ def g_close_wheel():
 def g_look():
     """The camera stands still while the wheel is open. SetIgnoreLookInput counts, so it is called once each way."""
     g = G()
+    ctrl = g.v("Ctrl")
+    opening = g.br("@entry.Block")
     changed = g.br(g.and_(g.valid(g.v("Ctrl")), g.k("NotEqual_BoolBool", A="@entry.Block", B=g.v("LookBlocked"))))
     g.flow("entry", changed, g.f(CONTROLLER + ":SetIgnoreLookInput", target=g.v("Ctrl"),
-                                 bNewLookInput="@entry.Block"), g.put("LookBlocked", "@entry.Block"))
+                                 bNewLookInput="@entry.Block"), g.put("LookBlocked", "@entry.Block"), opening)
+    cursor = "bShowMouseCursor"
+    size = g.rv(UMG + "WidgetLayoutLibrary:GetViewportSize")
+    centre = g.vmul(size, "0.5")
+    g.flow(opening, g.put("HadCursor", g.v(cursor, PC, ctrl)),
+           g.put(cursor, "true", PC, ctrl),
+           g.f(WBL + ":SetInputMode_GameAndUIEx", PlayerController=ctrl, bHideCursorDuringCapture="false"),
+           g.f(PC + ":SetMouseLocation", target=ctrl, X=g.k("Round", A=g.vx(centre)), Y=g.k("Round", A=g.vy(centre))))
+    # A game window that opened over the wheel owns the cursor now.
+    g.flow(opening + ".else", g.br(g.not_(g.valid(g.rv(GFL + ":GetTopWindow")))),
+           g.put(cursor, g.v("HadCursor"), PC, ctrl), g.br(g.not_(g.v("HadCursor"))),
+           g.f(WBL + ":SetInputMode_GameOnly", PlayerController=ctrl))
     return g.data()
 
 
@@ -870,36 +884,53 @@ def g_slot_label():
     g = G()
     look = g.f("SlotCatalog", Index="@entry.Index")
     index = "@" + look + ".Cat"
-    g.flow("entry", look, g.put("TSlotLabel", select_string(g, g.igt(index, "-1"),
-        g.at(g.v("CatLabels"), g.k("Max", A=index, B="0")), "-")), "result")
+    label = g.at(g.v("CatLabels"), g.k("Max", A=index, B="0"))
+    caption = select_string(g, is_locked(g, index), join(g, label, " (LOCKED)"), label)
+    g.flow("entry", look, g.put("TSlotLabel", select_string(g, g.igt(index, "-1"), caption, "-")), "result")
     g.link(unref(g.v("TSlotLabel")), "result.Label")
     return g.data()
 
-def dance_listener(g, handler, owner, event, target, bind):
+def dance_state_listener(g, pawn, bind):
     callback = g.uid("callback")
     node = g.uid("listener")
-    g.node(callback, "createdelegate", fn=handler)
-    g.node(node, "adddelegate" if bind else "removedelegate", name=event, **{"class":owner})
-    g.pins(node, {"self":target})
+    g.node(callback, "createdelegate", fn="DanceStateChanged")
+    g.node(node, "adddelegate" if bind else "removedelegate",
+           name="OnCharacterStateChanged", **{"class": PLAYERCHAR})
+    g.pins(node, {"self": pawn})
     g.link(callback + ".OutputDelegate", node + ".Delegate")
     return node
 
 
-def dance_listeners(g, pawn, bind):
-    movement = dance_listener(g, "DanceMovement", "/Script/Engine.Character",
-                              "OnCharacterMovementUpdated", pawn, bind)
-    state = dance_listener(g, "DanceStateChanged", PLAYERCHAR, "OnCharacterStateChanged", pawn, bind)
-    inv = g.v("InventoryComponent", PLAYERCHAR, pawn)
-    has_inv = g.br(g.and_(g.v("InCave"), g.valid(inv)))
-    equipped = dance_listener(g, "DanceEquipped", FSD + "InventoryComponent", "OnItemEquipped", inv, bind)
-    g.flow(movement, state, has_inv, equipped)
-    health = g.v("HealthComponent", PLAYERCHAR, pawn)
-    has_health = g.br(g.valid(health))
-    damage = dance_listener(g, "DanceDamaged", FSD + "HealthComponentBase", "OnDamageTaken", health, bind)
-    shield = dance_listener(g, "DanceDamaged", FSD + "HealthComponent", "OnArmorDamaged", health, bind)
-    g.after([has_inv + ".else", equipped], has_health)
-    g.flow(has_health, damage, shield)
-    return movement, [has_health + ".else", shield]
+def is_pose(g, index, owner=None, target=None):
+    start = g.v("PoseStart", owner, target)
+    return g.and_(g.igt(start, "-1"), g.not_(g.igt(start, index)))
+
+
+def default_candidate(g, index, path):
+    return g.or_(g.not_(is_pose(g, index)), g.rv(KSTR + ":EqualEqual_StrStr", A=path, B=POSE_PATHS[0]))
+
+
+def is_locked(g, index, owner=None, target=None):
+    path = g.at(g.v("CatPaths", owner, target), g.k("Max", A=index, B="0"))
+    owned = g.rv(KARR + ":Array_Contains", TargetArray=g.v("OwnedPaths", owner, target), ItemToFind=path)
+    return g.and_(is_pose(g, index, owner, target), g.not_(owned))
+
+
+def g_refresh_owned():
+    g = G()
+    dwarf = g.rv(GFL + ":GetLocalPlayerCharacter")
+    character = g.rv(FSD + "ActorFunctionLibrary:GetCharacterIDFromCharacter", Character=dwarf)
+    owned = g.rv(FSD + "VictoryPoseFunctionLibrary:GetOwnedVictoryPoses", characterID=character)
+    each, definition, _ = g.each(g.v("OwnedPoses"))
+    path = g.rv(KSL + ":Conv_SoftObjectReferenceToString", SoftObjectReference=g.v("pose", POSE, definition))
+    # Keep both arrays in the same order, including an empty path for Random.
+    g.flow("entry", g.f(KARR + ":Array_Clear", TargetArray=g.v("OwnedPaths")),
+           g.f(KARR + ":Array_Clear", TargetArray=g.v("OwnedPoses")), g.br(g.valid(dwarf)),
+           g.br(g.valid(character)), g.put("OwnedPoses", owned), each + ".Exec")
+    valid = g.br(g.valid(definition))
+    g.flow(each + ".LoopBody", valid, g.f(KARR + ":Array_Add", TargetArray=g.v("OwnedPaths"), NewItem=path))
+    g.flow(valid + ".else", g.f(KARR + ":Array_Add", TargetArray=g.v("OwnedPaths"), NewItem=""))
+    return g.data()
 
 
 def g_say():
@@ -910,11 +941,18 @@ def g_say():
     same = g.and_(g.k("EqualEqual_ObjectObject", A=g.v("DancePawn"), B=dwarf), g.ieq(g.v("ActiveIndex"), index))
     toggle = g.br(same)
     g.flow("entry", g.br(g.valid(dwarf)), g.br(g.not_(g.rv(KSTR + ":IsEmpty", InString="@entry.Path"))),
-           g.br(g.igt(index, "-1")), toggle, g.put("DancePawn", dwarf), g.f("FinishDance"))
+           g.br(g.igt(index, "-1")), toggle, g.f("FinishDance"))
     can_start = g.and_(g.rv(PLAYERCHAR + ":IsAlive", target=dwarf),
                        g.not_(g.or_(g.rv(PLAYERCHAR + ":IsDown", target=dwarf), g.rv(PLAYERCHAR + ":IsFrozen", target=dwarf))))
     first = g.br(g.not_(g.valid(g.v("DancePawn"))))
-    g.flow(toggle + ".else", g.br(can_start), first)
+    pose = is_pose(g, index)
+    switch = g.br(g.and_(g.valid(g.v("DancePawn")), g.or_(pose, g.v("PlayingPose"))))
+    check = g.br(pose)
+    owned = g.rv(KARR + ":Array_Contains", TargetArray=g.v("OwnedPaths"), ItemToFind="@entry.Path")
+    g.flow(toggle + ".else", g.br(can_start), check, g.f("RefreshOwned"), g.br(owned), switch)
+    g.flow(check + ".else", switch)
+    g.flow(switch, g.f("FinishDance"), first)
+    g.flow(switch + ".else", first)
     inv = g.v("InventoryComponent", PLAYERCHAR, dwarf)
     item = g.rv(FSD + "InventoryComponent:GetEquippedItem", target=inv)
     armed = g.br(g.and_(g.v("InCave"), g.valid(inv)))
@@ -926,12 +964,69 @@ def g_say():
     camera = g.f(PLAYERCHAR + ":SetCameraMode", target=dwarf, NewCameraMode="Follow")
     g.flow(view, g.put("ChangedCamera","true"), camera)
     start = g.put("ActiveIndex",index)
-    bind, attached = dance_listeners(g, dwarf, True)
+    bind = dance_state_listener(g, dwarf, True)
     g.after([view + ".else", camera], bind)
-    g.after(attached + [first + ".else"], start)
-    g.flow(start,g.put("SawDance","false"),g.put("DanceStarted",g.rv(GS + ":GetTimeSeconds")),
-           g.f(PLAYERCHAR + ":Server_SetIsDancing", target=dwarf, isDancing="true", danceMove=index))
+    g.after([bind, first + ".else"], start)
+    local = g.br(pose)
+    g.flow(start, local, g.put("PlayingPose", "true"), g.f("PlayVictoryPose"))
+    g.flow(local + ".else", g.f(PLAYERCHAR + ":Server_SetIsDancing", target=dwarf, isDancing="true", danceMove=index))
     return g.data()
+
+def g_play_victory_pose():
+    g = G()
+    path = g.at(g.v("CatPaths"), g.v("ActiveIndex"))
+    owned_index = g.rv(KARR + ":Array_Find", TargetArray=g.v("OwnedPaths"), ItemToFind=path)
+    load, cast, clip = soft(g, path, "/Script/Engine.AnimSequence")
+    anim = g.rv(PLAYERCHAR + ":GetTPAnimInstance", target=g.v("DancePawn"))
+    ready = g.br(g.valid(anim))
+    # ABP_TP_Dwarf routes Default_Using directly to the AnimGraph root.
+    play = g.f(ANIM + ":PlaySlotAnimationAsDynamicMontage", target=anim, Asset=clip,
+               SlotNodeName="Default_Using", BlendInTime="0.15", BlendOutTime="0.15",
+               InPlayRate="1.0", LoopCount="1", BlendOutTriggerTime="-1.0", InTimeToStartMontageAt="0.0")
+    started = g.br(g.valid(g.v("PoseMontage")))
+    allowed = g.br(g.igt(owned_index, "-1"))
+    g.flow("entry", ready, allowed, load)
+    g.flow(cast, g.f("SpawnPoseProp", Definition=g.at(g.v("OwnedPoses"), owned_index)), play, g.put("PoseMontage", "@" + play + ".ReturnValue"), started,
+           g.f(KSL + ":K2_SetTimer", Object=g.me(), FunctionName="FinishDance",
+               Time=g.v("SequenceLength", "/Script/Engine.AnimSequenceBase", clip), bLooping="false"))
+    g.after([ready + ".else", allowed + ".else", cast + ".CastFailed", started + ".else"], g.f("FinishDance"))
+    return g.data()
+
+
+def g_spawn_pose_prop():
+    g = G()
+    definition = "@entry.Definition"
+    prop_class = g.v("Prop_Actor", POSE, definition)
+    load = g.f(KSL + ":LoadClassAsset_Blocking", AssetClass=prop_class)
+    g.node("propClass", "classcast", **{"class": ACTOR})
+    g.link(load + ".ReturnValue", "propClass.Class")
+    # End-screen props have the same relative mesh transform as CharacterMesh0.
+    pawn = g.v("DancePawn")
+    root = g.rv(ACTOR + ":K2_GetRootComponent", target=pawn)
+    transform = g.rv(ACTOR + ":GetTransform", target=pawn)
+    spawn = g.f(GS + ":BeginDeferredActorSpawnFromClass", ActorClass="@propClass.$cast", SpawnTransform=transform,
+                CollisionHandlingOverride="AlwaysSpawn", Owner=g.v("DancePawn"))
+    actor = "@" + spawn + ".ReturnValue"
+    finish = g.f(GS + ":FinishSpawningActor", Actor=actor, SpawnTransform=transform)
+    prop = g.v("PoseProp")
+    attach = g.f(ACTOR + ":K2_AttachToComponent", target=prop, Parent=root, LocationRule="SnapToTarget",
+                 RotationRule="SnapToTarget", ScaleRule="SnapToTarget", bWeldSimulatedBodies="false")
+    seq = g.v("Prop_Pose", POSE, definition)
+    load_seq = g.f(KSL + ":LoadAsset_Blocking", Asset=seq)
+    cast, clip = g.cast_to("/Script/Engine.AnimSequence", "@" + load_seq + ".ReturnValue")
+    component = g.rv(ACTOR + ":GetComponentByClass", target=prop, ComponentClass=SKELETAL_MESH)
+    cast_mesh, prop_mesh = g.cast_to(SKELETAL_MESH, component)
+    prop_anim = g.rv(SKELETAL_MESH + ":GetAnimInstance", target=prop_mesh)
+    g.flow("entry", g.br(g.valid(root)), g.br(g.rv(KSL + ":IsValidSoftClassReference", SoftClassReference=prop_class)),
+           load, "propClass", spawn, g.br(g.valid(actor)), finish,
+           g.put("PoseProp", "@" + finish + ".ReturnValue"), g.br(g.valid(prop)), attach,
+           g.br(g.rv(KSL + ":IsValidSoftObjectReference", SoftObjectReference=seq)), load_seq, cast, cast_mesh,
+           g.br(g.valid(prop_anim)),
+           g.f(ANIM + ":PlaySlotAnimationAsDynamicMontage", target=prop_anim, Asset=clip,
+               SlotNodeName="DefaultSlot", BlendInTime="0.0", BlendOutTime="0.1",
+               InPlayRate="1.0", LoopCount="1", BlendOutTriggerTime="-1.0", InTimeToStartMontageAt="0.0"))
+    return g.data()
+
 
 def g_finish_dance():
     g = G()
@@ -943,11 +1038,21 @@ def g_finish_dance():
     equip = g.f(FSD + "InventoryComponent:Equip",target=inv,Item=g.v("PreviousItem"))
     view = g.br(g.v("ChangedCamera"))
     mode = g.v("CameraMode",PLAYERCHAR,pawn)
-    unbind, detached = dance_listeners(g, pawn, False)
+    unbind = dance_state_listener(g, pawn, False)
     stop = g.f(PLAYERCHAR+":Server_SetIsDancing",target=pawn,isDancing="false",danceMove="0")
-    g.flow("entry",active,unbind)
-    g.after(detached, stop)
-    g.flow(stop, restore,free,equip)
+    pose = g.br(g.v("PlayingPose"))
+    anim = g.rv(PLAYERCHAR + ":GetTPAnimInstance", target=pawn)
+    has_montage = g.br(g.and_(g.valid(anim), g.valid(g.v("PoseMontage"))))
+    stop_pose = g.f(ANIM + ":Montage_Stop", target=anim, InBlendOutTime="0.15", Montage=g.v("PoseMontage"))
+    has_prop = g.br(g.valid(g.v("PoseProp")))
+    destroy = g.f(ACTOR + ":K2_DestroyActor", target=g.v("PoseProp"))
+    g.flow("entry", g.f(KSL + ":K2_ClearTimer", Object=g.me(), FunctionName="FinishDance"), has_prop, destroy)
+    g.after([has_prop + ".else", destroy], active)
+    g.flow(active, unbind, pose,
+           has_montage, stop_pose)
+    g.flow(pose + ".else", stop)
+    g.after([stop, stop_pose, has_montage + ".else"], restore)
+    g.flow(restore, free, equip)
     g.after([restore+".else",free+".else",equip],view)
     # Respect camera transitions started by the game (for example after being downed).
     current = g.br(g.k("EqualEqual_ByteByte", A=mode, B="2"))
@@ -955,38 +1060,8 @@ def g_finish_dance():
     g.flow(view,current,camera)
     clear=g.put("DancePawn")
     g.after([active+".else",view+".else",current+".else",camera],clear)
-    g.flow(clear,g.put("PreviousItem"),g.put("ChangedCamera","false"),g.put("ActiveIndex","-1"))
+    g.flow(clear, g.put("PoseProp"), g.put("PoseMontage"), g.put("PlayingPose", "false"), g.put("PreviousItem"),g.put("ChangedCamera","false"),g.put("ActiveIndex","-1"))
     return g.data()
-
-def g_dance_movement():
-    g = G()
-    pawn = g.v("DancePawn")
-    moved = g.br(g.v("IsPressingMovementInputKey", PLAYERCHAR, pawn))
-    finish = g.f("FinishDance")
-    g.flow("entry", g.br(g.valid(pawn)), moved, finish)
-    # Replication can arrive after the local input. Only consult the clock while awaiting it.
-    dancing = g.br(g.v("IsDancing", PLAYERCHAR, pawn))
-    saw = g.v("SawDance")
-    ended = g.br(saw)
-    confirmed = g.ieq(g.v("DanceMove", PLAYERCHAR, pawn), g.v("ActiveIndex"))
-    g.flow(moved + ".else", dancing, g.br(g.and_(confirmed, g.not_(saw))), g.put("SawDance","true"))
-    elapsed = g.fsub(g.rv(GS + ":GetTimeSeconds"), g.v("DanceStarted"))
-    g.flow(dancing + ".else", ended, finish)
-    g.flow(ended + ".else", g.br(g.fgt(elapsed,"3.0")), finish)
-    return g.data()
-
-
-def g_dance_damaged():
-    g = G()
-    g.flow("entry", g.br(g.fgt("@entry.Amount", "0")), g.br(g.valid(g.v("DancePawn"))), g.f("FinishDance"))
-    return g.data()
-
-
-def g_dance_equipped():
-    g = G()
-    g.flow("entry", g.br(g.valid("@entry.Item")), g.f("FinishDance"))
-    return g.data()
-
 
 def g_dance_state():
     g = G()
@@ -1122,7 +1197,8 @@ def picker_decl():
         for start in range(0, count, cols):
             children = []
             for i in range(start, min(start + cols, count)):
-                card = picker_card(prefix + str(i), "Page %d" % (i + 1) if prefix == "Page" else "")
+                caption = CATEGORIES[i] if prefix == "Category" else ("Page %d" % (i + 1) if prefix == "Page" else "")
+                card = picker_card(prefix + str(i), caption)
                 children.append(box(prefix+"Box"+str(i), None, 44, child=card, slot=ui.hslot(fill=True,pad=(3,0,3,0))))
             rows.append(hbox(prefix + "Row%d" % start, children, slot=vslot()))
         return rows
@@ -1132,16 +1208,16 @@ def picker_decl():
                  ui.game_button("CloseBtn", "CLOSE", ui.F_BUTTON, width=150)], slot=vslot())
     style = "(BackgroundImageNormal=%s,BackgroundImageHovered=%s,BackgroundImageFocused=%s,Padding=%s,Font=%s,ForegroundColor=%s)" % (
         ui.brush(CARD_BG), ui.brush(DARK), ui.brush(DARK), margin(10,1,10,1), font(BODY,18), slate(LIGHT_TEXT))
-    search = w("EditableTextBox", "Search", True, {"HintText":"Search dances","WidgetStyle":style,
+    search = w("EditableTextBox", "Search", True, {"HintText":"Search moves","WidgetStyle":style,
                "Padding":margin(10,1,10,1)}, slot=vslot(fill=True))
-    toolbar = hbox("Toolbar", [text("DanceHeading", "DANCES", CARBON, ui.F_LABEL, LABEL, slot=ui.hslot(fill=True)),
+    toolbar = hbox("Toolbar", [text("DanceHeading", "MOVES", CARBON, ui.F_LABEL, LABEL, slot=ui.hslot(fill=True)),
                    box("SearchBox",220,42,child=vbox("Field",[ui.rule("SearchRule"),search]),slot=ui.hslot())],
                    slot=vslot(pad=(3,9,7,3)))
     foot = w("Overlay","Footer",slot=vslot(pad=(0,8,0,0)),children=[
         ui.game_button("Reset","RESET PAGE",18,primary=False,width=145,slot=oslot("HAlign_Right","VAlign_Center"))])
     body = vbox("Body", [title, text("Sub","Pick a slot, then click a dance to assign it.",BODY,ui.F_SUBTITLE,LIGHT_TEXT,
                 slot=vslot(pad=(0,2,0,4))), heading("Page"), *buttons("Page", PAGES, PAGES),
-                heading("Slot"), *buttons("Petal", N, 4), toolbar,
+                heading("Slot"), *buttons("Petal", N, 4), toolbar, *buttons("Category", len(CATEGORIES), len(CATEGORIES)),
                 box("Divider",None,1,child=image("Line",(0.75,0.48,0.20,0.52)),slot=vslot(pad=(3,3,3,4))),
                 w("ScrollBox", "Scroll", True, slot=vslot(fill=True), children=[
                     w("UniformGridPanel", "Choices", True, {"SlotPadding": margin(3,3,3,3), "MinDesiredSlotHeight":"42"})]),foot])
@@ -1152,7 +1228,7 @@ def picker_decl():
 
 def picker_members():
     return {"kind": "members", "path": PICKER,
-            "variables": [t("Core", "object", cls(CORE)), t("Page", "int"), t("Petal", "int"), t("Built", "bool"),
+            "variables": [t("Core", "object", cls(CORE)), t("Page", "int"), t("Petal", "int"), t("Built", "bool"), t("Category", "int"),
                           t("Buttons","object",cls(ENTRY),array=True),t("Badges","string",array=True), t("BindingCounts","int",array=True),t("VisibleCount","int"),t("SelectedDance","int",default="-1")],
             "functions": [{"name": "Start", "inputs": [t("NewCore", "object", cls(CORE)), t("NewPage", "int"), t("NewSlot", "int")]},
                           {"name": "Build"}, {"name": "Refresh"}, {"name":"Filter"}, {"name": "AssignMove","inputs":[t("Index","int")]}]}
@@ -1160,7 +1236,7 @@ def picker_members():
 def picker_graphs():
     start = G()
     start.flow("entry", start.put("Core", "@entry.NewCore"), start.put("Page","@entry.NewPage"),
-               start.put("Petal","@entry.NewSlot"),start.f("Build"),start.f("Refresh"), start.f(UMG + "Widget:SetKeyboardFocus", target=start.me()))
+               start.put("Petal","@entry.NewSlot"),core_call(start, "RefreshOwned"), start.f("Build"), start.f("Refresh"), start.f("Filter"), start.f(UMG + "Widget:SetKeyboardFocus", target=start.me()))
     g = G()
     each, label, index = g.each(g.v("CatLabels", cls(CORE), g.v("Core")))
     make = g.f(WBL + ":Create", WidgetType=cls(ENTRY), OwningPlayer=g.rv(UMG + "Widget:GetOwningPlayer"))
@@ -1206,7 +1282,7 @@ def picker_graphs():
     index = refresh.v("Index",cls(ENTRY),button)
     refresh.flow(bindings+".Completed", each_button+".Exec")
     refresh.flow(each_button+".LoopBody",refresh.f(TEXTBLOCK+"SetText",target=refresh.v("Badge",cls(ENTRY),button),
-                 InText=txt(refresh,join(refresh,refresh.at(badges,index),select_string(refresh,refresh.igt(refresh.at(counts,index),"1"),
+                 InText=txt(refresh,join(refresh,select_string(refresh, is_locked(refresh, index, cls(CORE), refresh.v("Core")), "LOCKED ", ""), refresh.at(badges,index),select_string(refresh,refresh.igt(refresh.at(counts,index),"1"),
                             join(refresh," +",string(refresh,refresh.k("Subtract_IntInt",A=refresh.at(counts,index),B="1"))),"")))),
                  *card_colors(refresh,"Choose",refresh.ieq(index,refresh.v("SelectedDance")),cls(ENTRY),button,badge=True))
 
@@ -1215,11 +1291,18 @@ def picker_graphs():
     value = filt.rv(UMG+"EditableTextBox:GetText",target=filt.v("Search"))
     query = filt.rv(KTXT+":Conv_TextToString",InText=value)
     label = filt.at(filt.v("CatLabels",cls(CORE),filt.v("Core")),filt.v("Index",cls(ENTRY),card))
-    matches = filt.br(filt.or_(filt.rv(KSTR+":IsEmpty",InString=query),
-                          filt.rv(KSTR+":Contains",SearchIn=label,Substring=query,bUseCase="false")))
+    search_match = filt.or_(filt.rv(KSTR+":IsEmpty",InString=query),
+                          filt.rv(KSTR+":Contains",SearchIn=label,Substring=query,bUseCase="false"))
+    victory = is_pose(filt, filt.v("Index", cls(ENTRY), card), cls(CORE), filt.v("Core"))
+    kind = filt.k("SelectInt", A="2", B="1", bPickA=victory)
+    category = filt.v("Category")
+    matches = filt.br(filt.and_(search_match, filt.or_(filt.ieq(category, "0"), filt.ieq(category, kind))))
     grid_slot = filt.rv(UMG+"WidgetLayoutLibrary:SlotAsUniformGridSlot",Widget=card)
     pos = filt.v("VisibleCount")
-    filt.flow("entry",filt.put("VisibleCount","0"),rows+".Exec")
+    tabs = []
+    for i in range(len(CATEGORIES)):
+        tabs.extend(card_colors(filt, "Category%d" % i, filt.ieq(category, str(i))))
+    filt.flow("entry", *tabs, filt.put("VisibleCount", "0"), rows+".Exec")
     filt.flow(rows+".LoopBody",matches,filt.f(WIDGET+"SetVisibility",target=card,InVisibility="Visible"),
               filt.f(UMG+"UniformGridSlot:SetRow",target=grid_slot,InRow=filt.k("Divide_IntInt",A=pos,B=str(DANCE_COLUMNS))),
               filt.f(UMG+"UniformGridSlot:SetColumn",target=grid_slot,InColumn=filt.k("Percent_IntInt",A=pos,B=str(DANCE_COLUMNS))),
@@ -1235,6 +1318,10 @@ def picker_graphs():
             name=prefix+str(i)
             ev.node(name,"boundevent",widget=name,name="OnClicked")
             ev.flow(name,ev.put(prefix,str(i)),ev.f("Refresh"))
+    for i in range(len(CATEGORIES)):
+        name = "Category%d" % i
+        ev.node(name, "boundevent", widget=name, name="OnClicked")
+        ev.flow(name, ev.br(ev.ine(ev.v("Category"), str(i))), ev.put("Category", str(i)), ev.f("Filter"))
     ev.node("query","boundevent",widget="Search",name="OnTextChanged")
     ev.flow("query",ev.br(ev.valid(ev.v("Core"))),ev.f("Filter"))
     ev.node("reset","boundevent",widget="Reset",name="OnClicked")
@@ -1292,7 +1379,7 @@ def hub_page():
     return page
 
 def assets():
-    names = {"BuildCatalog":g_build_catalog,"BuildDefaults":g_build_defaults, "FixSlots":g_fix_slots,"FinishDance":g_finish_dance, "DanceMovement":g_dance_movement, "DanceStateChanged":g_dance_state, "DanceEquipped":g_dance_equipped, "DanceDamaged":g_dance_damaged,"Hook":g_hook,
+    names = {"BuildCatalog":g_build_catalog,"BuildDefaults":g_build_defaults, "FixSlots":g_fix_slots,"FinishDance":g_finish_dance, "PlayVictoryPose":g_play_victory_pose, "RefreshOwned":g_refresh_owned, "SpawnPoseProp":g_spawn_pose_prop, "DanceStateChanged":g_dance_state, "Hook":g_hook,
         "Watch":g_watch,"Press":g_press,"Release":g_release,"TryOpen":g_try_open,"OpenWheel":g_open_wheel,
         "CloseWheel":g_close_wheel,"ShowPage":g_show_page,"Turn":g_turn,"Quick":g_quick,"Commit":g_commit,
         "Click":g_click,"Edit":g_edit,"Look":g_look,"Say":g_say,"Assign":g_assign,"ResetPage":g_reset_page,

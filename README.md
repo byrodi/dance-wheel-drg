@@ -12,16 +12,20 @@ Hold **Left Alt**, point at a dance and let go: your dwarf dances, in the cave o
 
 ## How to use
 
-- **Hold Left Alt.** The wheel opens: 8 numbered petals round the page number (1 / 4). A pointer follows the
+- **Hold Left Alt for 0.20 s.** The wheel opens: 8 numbered petals round the page number (1 / 4). A pointer follows the
   mouse; the petal under it grows and lights up. The camera stands still while the wheel is open.
 - **Let go of Left Alt** or **left-click** over a petal: your dwarf dances. Let go over the centre to do nothing.
 - **1-8** start that slot at once.
 - **Q / E** or the **mouse wheel** turn the pages.
-- **Tap Left Alt** to stop, or pick the same dance again. Moving, taking damage (health or shield), being downed
-  and drawing a weapon also stop the dance. Drifting through the air with the movement keys released does not.
-- While you dance, the camera goes to third person and your weapon is put away. Both come back when you stop.
+- **Tap the wheel key** or pick the same dance again to stop. Pick another dance to switch.
+  The mod clears the dance when you are downed or leave the mission.
+- While you dance, the camera goes to third person. In a cave the mod puts your weapon away.
+  If you equip another item during the dance, you keep it when you stop.
 
 ![The first page: Twerk, Robot, SpongeBob Shuffle, The Wave, Batman, Wiggle Wiggle, Ballet and Disco Dad](.github/images/wheel.jpg)
+
+Victory moves play once for the length of their animation and use the same stop controls.
+Each dwarf can play the victory moves unlocked for that class. A locked slot keeps its assignment.
 
 ## Choose your dances
 
@@ -29,7 +33,8 @@ Hold **Left Alt**, point at a dance and let go: your dwarf dances, in the cave o
 
 - Pick a page and a slot, then click a dance to put it there. The change is saved at once.
 - Each dance shows where it sits: **P1.2** means page 1, slot 2. **+1** means it sits in one more slot.
-- **Search dances** filters the list by name.
+- **ALL**, **DANCES** and **VICTORY MOVES** filter the catalog. Search narrows the active category by name.
+- **LOCKED** marks victory moves your current class has yet to unlock.
 - **RESET PAGE** puts the page's default dances back.
 
 The first 24 slots hold the game's dances. The list is read from the game when a level starts, so dances a game
@@ -44,13 +49,14 @@ press the new key. **RESET TO LEFT ALT** puts the default back. Without Mod Hub 
 
 ## Multiplayer
 
-The dance is the game's own dance: other players see it without the mod. The mod works as host and as client.
+An unmodded host can see ordinary wheel dances performed by a joining player with Dance Wheel.
+Victory moves and their props play only on the selecting player's machine, even if both players have the mod.
 
 ## Performance
 
-Nothing runs while the wheel is closed and you are not dancing. The wheel draws itself only while it is on screen.
-While you dance, the mod checks your movement each frame to stop the dance when you move. Nothing scans the level,
-so joining a mission late does not hitch.
+The victory catalog stores clip paths and labels. Opening the editor checks ownership and reuses its cards
+across searches and category changes. Selecting an unlocked victory move loads its clip and any associated
+prop assets. A one-shot timer ends the move. No per-frame movement check runs during a dance.
 
 ## Installation
 
