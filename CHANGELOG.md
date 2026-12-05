@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-05
+
+### Changed
+
+- The wheel uses the menu cursor and opens after a fixed 0.20 seconds.
+- Movement, damage and equipping an item no longer cancel a dance. Tap the wheel key or select the same dance to stop.
+
 ## [0.1.0] - 2026-12-05
 
 ### Added
@@ -23,5 +30,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Other players see the dance without the mod.
 - Mod Hub page: rebind the wheel key.
 
-[unreleased]: https://github.com/byrodi/dance-wheel-drg/compare/v0.1.0...HEAD
+[unreleased]: https://github.com/byrodi/dance-wheel-drg/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/byrodi/dance-wheel-drg/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/byrodi/dance-wheel-drg/releases/tag/v0.1.0

@@ -12,14 +12,15 @@ Hold **Left Alt**, point at a dance and let go: your dwarf dances, in the cave o
 
 ## How to use
 
-- **Hold Left Alt.** The wheel opens: 8 numbered petals round the page number (1 / 4). A pointer follows the
+- **Hold Left Alt for 0.20 s.** The wheel opens: 8 numbered petals round the page number (1 / 4). A pointer follows the
   mouse; the petal under it grows and lights up. The camera stands still while the wheel is open.
 - **Let go of Left Alt** or **left-click** over a petal: your dwarf dances. Let go over the centre to do nothing.
 - **1-8** start that slot at once.
 - **Q / E** or the **mouse wheel** turn the pages.
-- **Tap Left Alt** to stop, or pick the same dance again. Moving, taking damage (health or shield), being downed
-  and drawing a weapon also stop the dance. Drifting through the air with the movement keys released does not.
-- While you dance, the camera goes to third person and your weapon is put away. Both come back when you stop.
+- **Tap the wheel key** or pick the same dance again to stop. Pick another dance to switch.
+  The mod clears the dance when you are downed or leave the mission.
+- While you dance, the camera goes to third person. In a cave the mod puts your weapon away.
+  If you equip another item during the dance, you keep it when you stop.
 
 ![The first page: Twerk, Robot, SpongeBob Shuffle, The Wave, Batman, Wiggle Wiggle, Ballet and Disco Dad](.github/images/wheel.jpg)
 
@@ -44,19 +45,17 @@ press the new key. **RESET TO LEFT ALT** puts the default back. Without Mod Hub 
 
 ## Multiplayer
 
-The dance is the game's own dance: other players see it without the mod. The mod works as host and as client.
+An unmodded host can see ordinary wheel dances performed by a joining player with Dance Wheel.
 
 ## Performance
 
-Nothing runs while the wheel is closed and you are not dancing. The wheel draws itself only while it is on screen.
-While you dance, the mod checks your movement each frame to stop the dance when you move. Nothing scans the level,
-so joining a mission late does not hitch.
+The editor reuses its dance cards across searches. No per-frame movement check runs during a dance.
 
 ## Installation
 
 Subscribe on mod.io (the link follows with the first release), or by hand:
 
-1. Download `dance-wheel-0.1.0.zip` from the [latest release](https://github.com/byrodi/dance-wheel-drg/releases/latest)
+1. Download `dance-wheel-0.2.0.zip` from the [latest release](https://github.com/byrodi/dance-wheel-drg/releases/latest)
    and unzip `dance-wheel.pak`.
 2. Add it to [mint](https://github.com/trumank/mint) as a local mod and install the profile.
 3. Start the game. With [Mod Hub](https://mod.io/g/drg/m/mod-hub) installed, the key setting is on the
